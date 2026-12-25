@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   DEFAULT_DIMS,
+  LIGHT_MAX,
   decodeHash,
   encodeHash,
   metalById,
@@ -11,8 +12,8 @@ import {
   type Dims,
 } from "@/lib/config";
 import type { Section } from "@/lib/details";
-import { lightPass, maskFromCanvas, materialPass } from "@/lib/preview";
-import { SAMPLES, sampleById, svgUrl } from "@/lib/samples";
+import { blend, lightPass, maskFromCanvas, materialPass, relight } from "@/lib/preview";
+import { SAMPLES, sampleById, svgUrl, type Sample } from "@/lib/samples";
 import {
   alphaMaskFromImage,
   applyMaterialConfig,
@@ -53,10 +54,43 @@ export function Configurator() {
   const srcData = useRef<ImageData | null>(null);
   const masks = useRef<{ tile: HTMLCanvasElement; metal: HTMLCanvasElement } | null>(null);
   const material = useRef<{ key: string; data: Uint8ClampedArray } | null>(null);
+  /** Per-light-stop frames after the metal pass, for samples with light photo sets. */
+  const stopMaterial = useRef<{ key: string; frames: Uint8ClampedArray[] } | null>(null);
+  /** Morning / Late afternoon / Night frames per tile (real or relit). */
+  const stopFrames = useRef(new Map<string, ImageData[]>());
   const uploadBlob = useRef<Blob | null>(null);
   const variants = useRef(new Map<string, ImageData>());
   const [variantVersion, setVariantVersion] = useState(0);
   const loadToken = useRef(0);
+
+  /**
+   * Morning, Late afternoon and Night frames for a tile: its own photos when the sample has
+   * them, else its Night photo relit with the light change measured on the tiles that do.
+   * Null until the needed photos have loaded.
+   */
+  const lightStops = (sample: Sample, tile: string): ImageData[] | null => {
+    const cacheKey = `${sample.id}|${tile}`;
+    const hit = stopFrames.current.get(cacheKey);
+    if (hit) return hit;
+    const sets = sample.lightSets;
+    if (!sets) return null;
+    const get = (urls: readonly string[]) => {
+      const frames = urls.map((u) => variants.current.get(u));
+      return frames.every(Boolean) ? (frames as ImageData[]) : null;
+    };
+    const own = sets[tile as keyof typeof sets];
+    let frames = own ? get(own) : null;
+    if (!own) {
+      const nightUrl = sample.variants?.[tile as keyof typeof sets];
+      const night = nightUrl ? variants.current.get(nightUrl) : undefined;
+      const donors = Object.values(sets).map((u) => get(u!));
+      if (!night || donors.some((d) => !d)) return null;
+      const to = (i: number) => relight(night, donors.map((d) => ({ from: d![2], to: d![i] })));
+      frames = [to(0), to(1), night];
+    }
+    if (frames) stopFrames.current.set(cacheKey, frames);
+    return frames;
+  };
   const fileInput = useRef<HTMLInputElement>(null);
 
   const loadPhoto = useCallback(async (id: string, stored?: Stored) => {
@@ -100,6 +134,7 @@ export function Configurator() {
     srcData.current = ctx.getImageData(0, 0, w, h);
     masks.current = { tile, metal };
     material.current = null;
+    stopMaterial.current = null;
     setPhoto((prev) => {
       if (prev?.src.startsWith("blob:") && prev.src !== src) URL.revokeObjectURL(prev.src);
       return { id: sample ? sample.id : "upload", name, src };
@@ -109,7 +144,8 @@ export function Configurator() {
     setMaskVersion((v) => v + 1);
     setGenerated(null);
 
-    for (const url of Object.values(sample?.variants ?? {})) {
+    const urls = [...Object.values(sample?.variants ?? {}), ...Object.values(sample?.lightSets ?? {}).flat()];
+    for (const url of urls) {
       if (variants.current.has(url)) continue;
       loadImage(url).then((v) => {
         const vc = makeCanvas(w, h);
@@ -198,6 +234,23 @@ export function Configurator() {
     const id = requestAnimationFrame(() => {
       const m = masks.current;
       const sample = photoId ? sampleById(photoId) : undefined;
+      const stops = sample && m ? lightStops(sample, config.tile) : null;
+      if (stops && m && stops[0].width === m.tile.width) {
+        const W = stops[0].width, H = stops[0].height;
+        const key = `${photoVersion}|${maskVersion}|${config.tile}|${config.metal}`;
+        if (stopMaterial.current?.key !== key) stopMaterial.current = { key, frames: [] };
+        const frames = stopMaterial.current.frames;
+        const frame = (i: number) =>
+          (frames[i] ??=
+            config.metal === sample!.nativeMetal
+              ? stops[i].data
+              : materialPass(stops[i], { tile: maskFromCanvas(m.tile), metal: maskFromCanvas(m.metal) }, null, metalById(config.metal)));
+        const t = Math.min(LIGHT_MAX, Math.max(0, effectiveLight));
+        const i = Math.min(LIGHT_MAX - 1, Math.floor(t));
+        const f = t - i;
+        setOutput(blend(frame(i), f > 0 ? frame(i + 1) : frame(i), W, H, f));
+        return;
+      }
       const variantUrl = sample?.variants?.[config.tile];
       const src = variantUrl ? variants.current.get(variantUrl) : srcData.current;
       if (!src || !m || src.width !== m.tile.width) return;

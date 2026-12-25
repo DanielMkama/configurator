@@ -16,6 +16,12 @@ export type Sample = {
   nativeMetal?: MetalId;
   nativeLight?: number;
   sun?: boolean;
+  /**
+   * Real photos of one tile at each light stop (Morning, Late afternoon, Night). The slider
+   * crossfades between them. Tiles without a set are relit from their `variants` photo
+   * (shot at Night) using the light change measured on the tiles that have one.
+   */
+  lightSets?: Partial<Record<TileId, [string, string, string]>>;
   /** Close-up framing per detail section: centre and visible width, in image pixels. */
   focus?: Partial<Record<"niche" | "valve" | "drain", { x: number; y: number; w: number }>>;
   /** Dedicated close-up photos per section and tile, shot in the native metal and morning light. */
@@ -158,8 +164,12 @@ const walkIn: Sample = {
   ],
   image: walkInVariants.terracotta,
   variants: walkInVariants,
+  lightSets: {
+    terrazzo: ["/samples/walk-in-terrazzo-day.jpg", "/samples/walk-in-terrazzo-golden.jpg", "/samples/walk-in-terrazzo-night.jpg"],
+    ochre: ["/samples/walk-in-ochre-day.jpg", "/samples/walk-in-ochre-golden.jpg", "/samples/walk-in-ochre-night.jpg"],
+  },
   nativeMetal: "brass",
-  nativeLight: 1.44,
+  nativeLight: 2,
   focus: {
     niche: { x: 1204, y: 468, w: 575 },
     valve: { x: 754, y: 555, w: 447 },

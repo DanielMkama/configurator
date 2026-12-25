@@ -134,6 +134,15 @@ function lightKey(t: number): LightKey {
 }
 
 /**
+ * Applies gain `g` to channel value `v`. Darkening is linear; brightening uses a
+ * highlight shoulder so already-bright areas roll off instead of clipping to white.
+ */
+function tone(v: number, g: number): number {
+  if (g <= 1) return v * g;
+  return (v * g) / (1 + ((g - 1) * v) / 255);
+}
+
+/**
  * Grades the frame for `light`. With `native` set (the light a photo was shot at),
  * grading is relative to it, so `light === native` returns the photo untouched.
  */
@@ -167,12 +176,112 @@ export function lightPass(
         const bands = smooth(-0.2, 0.4, Math.sin(u * 46));
         f *= 1 + k.sun * (patch * bands * 0.55 - 0.3);
       }
-      o[p] = clamp(material[p] * f * k.mul[0] + k.lift);
-      o[p + 1] = clamp(material[p + 1] * f * k.mul[1] + k.lift);
-      o[p + 2] = clamp(material[p + 2] * f * k.mul[2] + k.lift);
+      o[p] = clamp(tone(material[p], f * k.mul[0]) + k.lift * (1 - material[p] / 255));
+      o[p + 1] = clamp(tone(material[p + 1], f * k.mul[1]) + k.lift * (1 - material[p + 1] / 255));
+      o[p + 2] = clamp(tone(material[p + 2], f * k.mul[2]) + k.lift * (1 - material[p + 2] / 255));
       o[p + 3] = 255;
     }
   }
+  return out;
+}
+
+/** Per-channel block averages of an image, `B` px per block. */
+function blockMeans(d: Uint8ClampedArray, W: number, H: number, B: number) {
+  const bw = Math.ceil(W / B), bh = Math.ceil(H / B);
+  const sum = new Float32Array(bw * bh * 3), n = new Float32Array(bw * bh);
+  for (let y = 0; y < H; y++) {
+    const by = ((y / B) | 0) * bw;
+    for (let x = 0; x < W; x++) {
+      const b = by + ((x / B) | 0), p = (y * W + x) * 4;
+      sum[b * 3] += d[p];
+      sum[b * 3 + 1] += d[p + 1];
+      sum[b * 3 + 2] += d[p + 2];
+      n[b]++;
+    }
+  }
+  for (let b = 0; b < n.length; b++) for (let c = 0; c < 3; c++) sum[b * 3 + c] /= n[b];
+  return { sum, bw, bh };
+}
+
+/**
+ * Relights `base` (shot at one light) to another light, using donor photo pairs of the same
+ * scene shot at both lights. The smooth per-channel light change (`to / from`) is measured
+ * on the donors and multiplied into `base`, carrying over sunbeams, shadows and the niche glow.
+ */
+export function relight(base: ImageData, donors: { from: ImageData; to: ImageData }[]): ImageData {
+  const W = base.width, H = base.height, B = 8;
+  let num: Float32Array | null = null, den: Float32Array | null = null, bw = 0, bh = 0;
+  for (const { from, to } of donors) {
+    const f = blockMeans(from.data, W, H, B), t = blockMeans(to.data, W, H, B);
+    bw = f.bw;
+    bh = f.bh;
+    if (!num || !den) {
+      num = t.sum;
+      den = f.sum;
+    } else {
+      for (let i = 0; i < num.length; i++) {
+        num[i] += t.sum[i];
+        den[i] += f.sum[i];
+      }
+    }
+  }
+  // Split the light change into brightness and colour. Both are smoothed so the donors' own
+  // texture (terrazzo flecks) doesn't print onto the target; colour is smoothed more.
+  const nb = bw * bh;
+  const lum = new Float32Array(nb), tint = new Float32Array(nb * 3);
+  for (let b = 0; b < nb; b++) {
+    const L = (v: Float32Array) => 0.3 * v[b * 3] + 0.59 * v[b * 3 + 1] + 0.11 * v[b * 3 + 2];
+    lum[b] = Math.min(6, (L(num!) + 1) / (L(den!) + 1));
+    for (let c = 0; c < 3; c++) tint[b * 3 + c] = (num![b * 3 + c] + 1) / (den![b * 3 + c] + 1) / lum[b];
+  }
+  const boxBlur = (src: Float32Array, ch: number, r: number) => {
+    const out = new Float32Array(src.length);
+    for (let y = 0; y < bh; y++)
+      for (let x = 0; x < bw; x++)
+        for (let c = 0; c < ch; c++) {
+          let s = 0, n = 0;
+          for (let dy = -r; dy <= r; dy++)
+            for (let dx = -r; dx <= r; dx++) {
+              const yy = y + dy, xx = x + dx;
+              if (yy < 0 || yy >= bh || xx < 0 || xx >= bw) continue;
+              s += src[(yy * bw + xx) * ch + c];
+              n++;
+            }
+          out[(y * bw + x) * ch + c] = s / n;
+        }
+    return out;
+  };
+  const lumS = boxBlur(lum, 1, 1), tintS = boxBlur(tint, 3, 3);
+  const ratio = new Float32Array(nb * 3);
+  for (let b = 0; b < nb; b++) for (let c = 0; c < 3; c++) ratio[b * 3 + c] = lumS[b] * tintS[b * 3 + c];
+
+  const out = new ImageData(W, H);
+  const o = out.data, s = base.data;
+  for (let y = 0; y < H; y++) {
+    const gy = Math.min(bh - 1, Math.max(0, (y + 0.5) / B - 0.5));
+    const y0 = gy | 0, y1 = Math.min(bh - 1, y0 + 1), fy = gy - y0;
+    for (let x = 0; x < W; x++) {
+      const gx = Math.min(bw - 1, Math.max(0, (x + 0.5) / B - 0.5));
+      const x0 = gx | 0, x1 = Math.min(bw - 1, x0 + 1), fx = gx - x0;
+      const a = (y0 * bw + x0) * 3, b = (y0 * bw + x1) * 3, c = (y1 * bw + x0) * 3, d = (y1 * bw + x1) * 3;
+      const p = (y * W + x) * 4;
+      for (let k = 0; k < 3; k++) {
+        const r = (ratio[a + k] * (1 - fx) + ratio[b + k] * fx) * (1 - fy) + (ratio[c + k] * (1 - fx) + ratio[d + k] * fx) * fy;
+        o[p + k] = clamp(s[p + k] * r);
+      }
+      o[p + 3] = 255;
+    }
+  }
+  return out;
+}
+
+/** Crossfades two same-size frames: `f` = 0 gives `a`, 1 gives `b`. */
+export function blend(a: Uint8ClampedArray, b: Uint8ClampedArray, W: number, H: number, f: number): ImageData {
+  const out = new ImageData(W, H);
+  const o = out.data;
+  if (f <= 0) o.set(a);
+  else if (f >= 1) o.set(b);
+  else for (let i = 0; i < o.length; i++) o[i] = a[i] + (b[i] - a[i]) * f;
   return out;
 }
 
