@@ -21,7 +21,7 @@ export function MobileNotice() {
         Mobile view under construction
       </p>
       <p className="mt-4 max-w-[300px] text-[14px] leading-[1.7]">
-        The desktop version is ready. Open this on a laptop to try tiles, metals and light on your spec.
+        Open this on a laptop to try tiles, metals and light on your spec.
       </p>
     </main>
   );
