@@ -22,6 +22,19 @@ body {
   font-family: var(--font-sans);
 }
 
+/* Phones (portrait, or landscape on a touch screen) get the desktop notice; tablets and up get the app. */
+.phone-only {
+  display: none;
+}
+@media (max-width: 699px), (max-height: 499px) and (pointer: coarse) {
+  .phone-only {
+    display: block;
+  }
+  .no-phone {
+    display: none;
+  }
+}
+
 .light-range::-webkit-slider-thumb {
   appearance: none;
   width: 16px;

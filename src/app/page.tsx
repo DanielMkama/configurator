@@ -4,10 +4,10 @@ import { MobileNotice } from "@/components/MobileNotice";
 export default function Home() {
   return (
     <>
-      <div className="md:hidden">
+      <div className="phone-only">
         <MobileNotice />
       </div>
-      <div className="hidden md:block">
+      <div className="no-phone">
         <Configurator />
       </div>
     </>

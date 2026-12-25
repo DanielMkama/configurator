@@ -8,7 +8,7 @@ const geistSans = Geist({
 });
 
 export const metadata: Metadata = {
-  title: "Shower configurator",
+  title: "Spec Configure",
   description: "Upload a photo of your shower or bathroom and try tile, metal finish and light.",
 };
 
