@@ -182,7 +182,7 @@ export function Stage(props: Props) {
       )}
 
       <div className={`absolute top-5 left-5 flex items-center gap-2 ${closeUp ? "hidden" : ""}`}>
-        <div className="flex rounded-full bg-white/95 p-1 text-[14px] shadow-sm backdrop-blur">
+        <div className="flex rounded-full bg-white/95 p-0.5 text-[12px] shadow-sm backdrop-blur">
           {(
             [
               ["view", "View"],
@@ -195,7 +195,7 @@ export function Stage(props: Props) {
               type="button"
               aria-pressed={mode === m}
               onClick={() => setMode(m)}
-              className={`rounded-full px-3.5 py-1.5 transition ${
+              className={`rounded-full px-2.5 py-1 transition ${
                 mode === m ? "bg-neutral-950 text-white" : "text-neutral-700 hover:text-neutral-950"
               }`}
             >
