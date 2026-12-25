@@ -9,7 +9,7 @@ const geistSans = Geist({
 
 export const metadata: Metadata = {
   title: "Spec Configure",
-  description: "Upload a photo of your shower or bathroom and try tile, metal finish and light.",
+  description: "Upload a photo of your spec and try tile, metal finish and light.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
