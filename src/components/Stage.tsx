@@ -4,9 +4,8 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import type { Pin, PinKind } from "@/lib/config";
 import { makeCanvas } from "@/lib/client";
 
-export type Mode = "view" | "compare" | "paint" | "pins";
+export type Mode = "view" | "compare" | "paint";
 export type PaintTarget = "tile" | "metal";
-export type Fit = "cover" | "contain";
 
 export const PIN_INFO: Record<PinKind, { title: string; section?: "niche" | "valve" | "drain" }> = {
   niche: { title: "Niche and trim", section: "niche" },
@@ -25,25 +24,24 @@ type Props = {
   onMaskCommit: () => void;
   mode: Mode;
   setMode: (m: Mode) => void;
-  fit: Fit;
-  setFit: (f: Fit) => void;
   pins: Pin[];
-  setPins: (p: Pin[]) => void;
-  pinText: (p: Pin) => string;
   onOpenSection: (s: "niche" | "valve" | "drain") => void;
   loading: boolean;
   badge: { label: string; tone: "neutral" | "ok" | "warn" };
   photoBar: React.ReactNode;
   onFile: (f: File) => void;
+  /** Close-up: centre and visible width as fractions of the photo, plus an optional dedicated photo. */
+  closeUp: { cx: number; cy: number; fw: number; photo?: string } | null;
+  onBack: () => void;
 };
 
 export function Stage(props: Props) {
-  const { size, originalSrc, output, generatedSrc, mode, setMode, fit, setFit, pins, setPins, loading } = props;
+  const { size, originalSrc, output, generatedSrc, setMode, pins, loading, closeUp } = props;
+  const mode: Mode = closeUp ? "view" : props.mode;
   const wrapRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [compare, setCompare] = useState(50);
   const [dragging, setDragging] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
   const [target, setTarget] = useState<PaintTarget>("tile");
   const [erase, setErase] = useState(false);
   const [brush, setBrush] = useState(48);
@@ -69,12 +67,19 @@ export function Stage(props: Props) {
 
   const frame = (() => {
     if (!size || !box.w) return null;
-    const s = fit === "cover" ? Math.max(box.w / size.w, box.h / size.h) : Math.min(box.w / size.w, box.h / size.h);
+    const cover = Math.max(box.w / size.w, box.h / size.h);
+    if (closeUp) {
+      const s = Math.max(cover, box.w / (closeUp.fw * size.w));
+      const w = size.w * s, h = size.h * s;
+      const left = Math.min(0, Math.max(box.w - w, box.w / 2 - closeUp.cx * w));
+      const top = Math.min(0, Math.max(box.h - h, box.h / 2 - closeUp.cy * h));
+      return { w, h, left, top, scale: s };
+    }
+    const s = cover;
     const w = size.w * s, h = size.h * s;
     return { w, h, left: (box.w - w) / 2, top: (box.h - h) / 2, scale: s };
   })();
 
-  const selectedPin = mode === "view" || mode === "pins" ? pins.find((p) => p.id === selected) : undefined;
 
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -102,22 +107,12 @@ export function Stage(props: Props) {
         {frame && originalSrc && (
           <div
             className="absolute"
-            style={{ width: frame.w, height: frame.h, left: frame.left, top: frame.top }}
-            onPointerDown={(e) => {
-              if (mode === "pins" && e.target === e.currentTarget) {
-                const r = e.currentTarget.getBoundingClientRect();
-                const pin: Pin = {
-                  id: `p${Date.now()}`,
-                  kind: "note",
-                  x: ((e.clientX - r.left) / r.width) * 100,
-                  y: ((e.clientY - r.top) / r.height) * 100,
-                  note: "",
-                };
-                setPins([...pins, pin]);
-                setSelected(pin.id);
-              } else if (e.target === e.currentTarget) {
-                setSelected(null);
-              }
+            style={{
+              width: frame.w,
+              height: frame.h,
+              left: frame.left,
+              top: frame.top,
+              transition: "left .8s cubic-bezier(.65,0,.35,1), top .8s cubic-bezier(.65,0,.35,1), width .8s cubic-bezier(.65,0,.35,1), height .8s cubic-bezier(.65,0,.35,1)",
             }}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -145,28 +140,12 @@ export function Stage(props: Props) {
 
             {mode === "compare" && <CompareHandle value={compare} onChange={setCompare} />}
 
-            {(mode === "view" || mode === "pins") &&
-              pins.map((p) => (
-                <PinDot
-                  key={p.id}
-                  pin={p}
-                  draggable={mode === "pins"}
-                  selected={selected === p.id}
-                  onSelect={() => setSelected(selected === p.id ? null : p.id)}
-                  onMove={(x, y) => setPins(pins.map((q) => (q.id === p.id ? { ...q, x, y } : q)))}
-                />
-              ))}
-
-            {selectedPin && (
-              <PinCard
-                pin={selectedPin}
-                text={props.pinText(selectedPin)}
-                onClose={() => setSelected(null)}
-                onDelete={() => setPins(pins.filter((q) => q.id !== selectedPin.id))}
-                onNote={(note) => setPins(pins.map((q) => (q.id === selectedPin.id ? { ...q, note } : q)))}
-                onOpenSection={props.onOpenSection}
-              />
-            )}
+            {!closeUp &&
+              mode === "view" &&
+              pins.map((p) => {
+                const section = PIN_INFO[p.kind].section;
+                return section ? <PinDot key={p.id} pin={p} onClick={() => props.onOpenSection(section)} /> : null;
+              })}
 
             {loading && (
               <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -177,19 +156,38 @@ export function Stage(props: Props) {
           </div>
         )}
 
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={closeUp?.photo ?? undefined}
+          alt=""
+          aria-hidden={!closeUp?.photo}
+          className={`pointer-events-none absolute inset-0 size-full object-cover transition-opacity ${
+            closeUp?.photo ? "opacity-100 delay-700 duration-500" : "opacity-0 duration-200"
+          } ${closeUp?.photo ? "" : "invisible"}`}
+        />
+
         {!originalSrc && (
           <div className="absolute inset-0 grid place-items-center text-[15px] text-white/60">Loading photo…</div>
         )}
       </div>
 
-      <div className="absolute top-5 left-5 flex items-center gap-2">
+      {closeUp && (
+        <button
+          type="button"
+          onClick={props.onBack}
+          className="absolute top-7 left-6 z-10 h-10 bg-white px-[17px] text-[15px] text-neutral-950 transition hover:bg-neutral-100"
+        >
+          Back to the shower
+        </button>
+      )}
+
+      <div className={`absolute top-5 left-5 flex items-center gap-2 ${closeUp ? "hidden" : ""}`}>
         <div className="flex rounded-full bg-white/95 p-1 text-[14px] shadow-sm backdrop-blur">
           {(
             [
               ["view", "View"],
               ["compare", "Compare"],
-              ["paint", "Paint mask"],
-              ["pins", "Pins"],
+              // Paint mask is hidden for now; the paint mode itself is kept for later.
             ] as [Mode, string][]
           ).map(([m, label]) => (
             <button
@@ -205,19 +203,11 @@ export function Stage(props: Props) {
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={() => setFit(fit === "cover" ? "contain" : "cover")}
-          className="rounded-full bg-white/95 px-3.5 py-2 text-[14px] text-neutral-700 shadow-sm backdrop-blur hover:text-neutral-950"
-          title="Toggle between filling the pane and showing the whole photo"
-        >
-          {fit === "cover" ? "Fit photo" : "Fill pane"}
-        </button>
       </div>
 
-      <div className="absolute top-5 right-5">{props.photoBar}</div>
+      {/* Photo bar (samples + upload) is hidden for now. */}
 
-      <div className="absolute right-5 bottom-5 flex flex-row-reverse items-center gap-2">
+      <div className={`absolute right-5 bottom-5 flex flex-row-reverse items-center gap-2 ${closeUp ? "hidden" : ""}`}>
         <span
           className={`flex items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-[13px] shadow-sm backdrop-blur ${
             props.badge.tone === "warn" ? "text-amber-800" : "text-neutral-700"
@@ -230,11 +220,6 @@ export function Stage(props: Props) {
           />
           {loading ? "Generating…" : props.badge.label}
         </span>
-        {mode === "pins" && (
-          <span className="rounded-full bg-neutral-950/70 px-3 py-1.5 text-[13px] text-white backdrop-blur">
-            Click the photo to add a pin · drag pins to move
-          </span>
-        )}
       </div>
 
       {mode === "paint" && (
@@ -310,116 +295,17 @@ function CompareHandle({ value, onChange }: { value: number; onChange: (v: numbe
   );
 }
 
-function PinDot({
-  pin,
-  draggable,
-  selected,
-  onSelect,
-  onMove,
-}: {
-  pin: Pin;
-  draggable: boolean;
-  selected: boolean;
-  onSelect: () => void;
-  onMove: (x: number, y: number) => void;
-}) {
-  const start = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+function PinDot({ pin, onClick }: { pin: Pin; onClick: () => void }) {
   return (
     <button
       type="button"
       aria-label={PIN_INFO[pin.kind].title}
-      className={`absolute grid size-11 -translate-x-1/2 -translate-y-1/2 touch-none place-items-center rounded-full bg-white/35 backdrop-blur-[2px] transition-[background,transform] hover:bg-white/50 ${
-        selected ? "scale-110 bg-white/55" : ""
-      } ${draggable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"}`}
+      onClick={onClick}
+      className="absolute grid size-11 -translate-x-1/2 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-white/35 backdrop-blur-[2px] transition-[background,transform] hover:scale-110 hover:bg-white/50"
       style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        start.current = { x: e.clientX, y: e.clientY, moved: false };
-        if (draggable) e.currentTarget.setPointerCapture(e.pointerId);
-      }}
-      onPointerMove={(e) => {
-        const s = start.current;
-        if (!draggable || !s || !e.buttons) return;
-        if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > 3) s.moved = true;
-        if (!s.moved) return;
-        const r = (e.currentTarget.offsetParent as HTMLElement).getBoundingClientRect();
-        onMove(
-          Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100)),
-          Math.min(100, Math.max(0, ((e.clientY - r.top) / r.height) * 100)),
-        );
-      }}
-      onPointerUp={() => {
-        if (start.current && !start.current.moved) onSelect();
-        start.current = null;
-      }}
     >
-      <span className={`size-[18px] rounded-full bg-white shadow-sm ${pin.kind === "note" ? "ring-4 ring-neutral-950/15" : ""}`} />
+      <span className="size-[18px] rounded-full bg-white shadow-sm" />
     </button>
-  );
-}
-
-function PinCard({
-  pin,
-  text,
-  onClose,
-  onDelete,
-  onNote,
-  onOpenSection,
-}: {
-  pin: Pin;
-  text: string;
-  onClose: () => void;
-  onDelete: () => void;
-  onNote: (n: string) => void;
-  onOpenSection: (s: "niche" | "valve" | "drain") => void;
-}) {
-  const info = PIN_INFO[pin.kind];
-  const right = pin.x < 62;
-  const below = pin.y < 55;
-  return (
-    <div
-      className="absolute z-20 w-[300px] rounded-md bg-white p-5 text-neutral-900 shadow-[0_18px_50px_rgba(0,0,0,.28)]"
-      style={{
-        left: right ? `calc(${pin.x}% + 32px)` : undefined,
-        right: right ? undefined : `calc(${100 - pin.x}% + 32px)`,
-        top: below ? `calc(${pin.y}% - 22px)` : undefined,
-        bottom: below ? undefined : `calc(${100 - pin.y}% - 22px)`,
-      }}
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <h3 className="text-[17px] font-semibold tracking-[-0.01em]">{info.title}</h3>
-        <button type="button" onClick={onClose} aria-label="Close" className="-mt-1 -mr-1 p-1 text-neutral-400 hover:text-neutral-900">
-          <svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-            <path d="M1 1l12 12M13 1 1 13" />
-          </svg>
-        </button>
-      </div>
-      {pin.kind === "note" ? (
-        <textarea
-          autoFocus
-          value={pin.note ?? ""}
-          onChange={(e) => onNote(e.target.value)}
-          placeholder="Add a note for this spot…"
-          rows={3}
-          className="mt-3 w-full resize-none border-b border-neutral-200 text-[15px] leading-relaxed outline-none placeholder:text-neutral-400 focus:border-neutral-900"
-        />
-      ) : (
-        <p className="mt-2 text-[15px] leading-relaxed text-neutral-600">{text}</p>
-      )}
-      <div className="mt-4 flex items-center justify-between text-[14px]">
-        {info.section ? (
-          <button type="button" onClick={() => onOpenSection(info.section!)} className="underline-offset-4 hover:underline">
-            Edit dimensions →
-          </button>
-        ) : (
-          <span className="text-[13px] text-neutral-400">Notes stay on this device</span>
-        )}
-        <button type="button" onClick={onDelete} className="text-neutral-500 hover:text-red-700">
-          Remove
-        </button>
-      </div>
-    </div>
   );
 }
 

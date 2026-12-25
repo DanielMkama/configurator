@@ -1,4 +1,4 @@
-import type { Pin } from "./config";
+import type { MetalId, Pin, TileId } from "./config";
 
 type Mode = "scene" | "tile" | "metal";
 
@@ -8,7 +8,19 @@ export type Sample = {
   width: number;
   height: number;
   pins: Pin[];
-  svg: (mode: Mode) => string;
+  /** Base photo, used for compare "before" and for tiles without their own photo. */
+  image: string;
+  /** Pre-shot photos per tile: shown as-is instead of recolouring. */
+  variants?: Partial<Record<TileId, string>>;
+  /** Metal finish and light value the photos were shot with; these render unmodified. */
+  nativeMetal?: MetalId;
+  nativeLight?: number;
+  sun?: boolean;
+  /** Close-up framing per detail section: centre and visible width, in image pixels. */
+  focus?: Partial<Record<"niche" | "valve" | "drain", { x: number; y: number; w: number }>>;
+  /** Dedicated close-up photos per section and tile, shot in the native metal and morning light. */
+  closeUps?: Partial<Record<"niche" | "valve" | "drain", Partial<Record<TileId, string>>>>;
+  mask: (kind: "tile" | "metal") => string;
 };
 
 function rng(seed: number) {
@@ -105,78 +117,72 @@ function niche(x: number, y: number, w: number, h: number, mode: Mode) {
   return shade + items + trim;
 }
 
+const WALK_W = 2048;
+const WALK_H = 1152;
+
+function walkInMetal(fill: string) {
+  return `
+    <ellipse cx="529" cy="85" rx="11" ry="21" fill="${fill}"/>
+    <path d="M536 85 L772 85 Q791 85 791 104 L791 138" fill="none" stroke="${fill}" stroke-width="16" stroke-linecap="round"/>
+    <ellipse cx="788" cy="157" rx="73" ry="24" fill="${fill}"/>
+    <rect x="548" y="228" width="16" height="414" rx="6" fill="${fill}"/>
+    <rect x="518" y="243" width="52" height="34" rx="10" fill="${fill}"/>
+    <rect x="518" y="606" width="52" height="36" rx="10" fill="${fill}"/>
+    <rect x="536" y="422" width="52" height="36" rx="8" fill="${fill}"/>
+    <path d="M580 434 L618 310" stroke="${fill}" stroke-width="26" stroke-linecap="round"/>
+    <path d="M572 455 C 576 600, 594 760, 590 860 C 586 906, 550 916, 538 880 C 528 830, 542 720, 546 640" fill="none" stroke="${fill}" stroke-width="14"/>
+    <circle cx="808" cy="584" r="49" fill="${fill}"/>
+    <rect x="799" y="590" width="10" height="64" rx="5" fill="${fill}"/>
+    <rect x="1026" y="362" width="355" height="209" fill="none" stroke="${fill}" stroke-width="10"/>
+    <rect x="1022" y="562" width="364" height="15" fill="${fill}"/>
+    <rect x="1681" y="0" width="15" height="${WALK_H}" fill="${fill}"/>
+    <polygon points="628,1074 1416,1074 1418,1090 626,1090" fill="${fill}"/>`;
+}
+
+const walkInVariants: Record<TileId, string> = {
+  terracotta: "/samples/walk-in-terracotta.jpg",
+  sage: "/samples/walk-in-sage.jpg",
+  ochre: "/samples/walk-in-ochre.jpg",
+  terrazzo: "/samples/walk-in-terrazzo.jpg",
+};
+
 const walkIn: Sample = {
   id: "walk-in",
   name: "Walk-in shower",
-  width: 1600,
-  height: 1000,
+  width: WALK_W,
+  height: WALK_H,
   pins: [
-    { id: "n", kind: "niche", x: 57, y: 37 },
-    { id: "v", kind: "valve", x: 38.7, y: 52 },
-    { id: "d", kind: "drain", x: 50, y: 91 },
+    { id: "n", kind: "niche", x: 58.8, y: 40.5 },
+    { id: "v", kind: "valve", x: 39.5, y: 52 },
+    { id: "d", kind: "drain", x: 49.9, y: 93.9 },
   ],
-  svg(mode) {
-    const m = mode;
-    const back = tileGrid(300, 0, 16, 14, 62.5, 62.5, m, 7);
-    const left = `<g clip-path="url(#clipL)"><g transform="skewY(-25)">${tileGrid(0, 0, 5, 14, 60, 72, m, 11)}</g></g>`;
-    const right = `<g clip-path="url(#clipR)"><g transform="translate(1300 0) skewY(25)">${tileGrid(0, -150, 5, 15, 60, 68, m, 13)}</g></g>`;
-    const floor = `<g clip-path="url(#clipF)">${tileGrid(0, 850, 80, 8, 20, 20, m, 17, 2)}</g>`;
-    const clips = `<defs>
-      <clipPath id="clipL"><polygon points="0,0 300,0 300,860 0,1000"/></clipPath>
-      <clipPath id="clipR"><polygon points="1300,0 1600,0 1600,1000 1300,860"/></clipPath>
-      <clipPath id="clipF"><polygon points="0,1000 300,860 1300,860 1600,1000"/></clipPath>
-    </defs>`;
-    const shading =
-      m === "scene"
-        ? `<polygon points="0,0 300,0 300,860 0,1000" fill="url(#cornerL)"/>
-           <polygon points="1300,0 1600,0 1600,1000 1300,860" fill="url(#cornerR)"/>
-           <polygon points="0,1000 300,860 1300,860 1600,1000" fill="#000" opacity=".12"/>
-           <rect x="300" y="0" width="1000" height="860" fill="url(#room)" opacity=".6"/>`
-        : "";
-    const f = (g: string) => metalFill(m, g);
-    const fixtures = `
-      <g${shadow(m)}>
-        <circle cx="330" cy="70" r="15" fill="${f("url(#metalR)")}"/>
-        <rect x="330" y="63" width="196" height="14" rx="7" fill="${f("url(#metalV)")}"/>
-        <rect x="516" y="63" width="14" height="52" rx="7" fill="${f("url(#metalV)")}"/>
-        <ellipse cx="523" cy="128" rx="86" ry="22" fill="${f("url(#metal)")}"/>
-      </g>
-      <g${shadow(m)}>
-        <rect x="348" y="250" width="13" height="470" rx="6" fill="${f("url(#metalV)")}"/>
-        <rect x="336" y="252" width="36" height="20" rx="6" fill="${f("url(#metal)")}"/>
-        <rect x="336" y="698" width="36" height="20" rx="6" fill="${f("url(#metal)")}"/>
-        <rect x="342" y="400" width="26" height="30" rx="5" fill="${f("url(#metal)")}"/>
-        <path d="M368 412 L410 330" stroke="${f("url(#metalV)")}" stroke-width="14" stroke-linecap="round"/>
-        <path d="M404 340 L424 300" stroke="${f("url(#metalV)")}" stroke-width="20" stroke-linecap="round"/>
-        <path d="M368 430 C 395 520, 330 600, 330 760 C 330 900, 440 900, 420 760 C 405 650, 370 640, 361 720" fill="none" stroke="${f("url(#metalV)")}" stroke-width="7"/>
-      </g>
-      <g${shadow(m)}>
-        <circle cx="620" cy="520" r="54" fill="${f("url(#metalR)")}"/>
-        <circle cx="620" cy="510" r="20" fill="${f("url(#metal)")}"/>
-        <rect x="613" y="510" width="14" height="82" rx="7" fill="${f("url(#metalV)")}"/>
-      </g>
-      <rect x="1296" y="0" width="12" height="862" fill="${f("url(#metalV)")}"/>
-      <rect x="500" y="906" width="600" height="13" rx="2" fill="${f("url(#metal)")}"/>`;
-    return wrap(
-      1600,
-      1000,
-      m,
-      clips + back + left + right + floor + shading + niche(780, 300, 290, 170, m) + fixtures,
-    );
+  image: walkInVariants.terracotta,
+  variants: walkInVariants,
+  nativeMetal: "brass",
+  nativeLight: 1.44,
+  focus: {
+    niche: { x: 1204, y: 468, w: 575 },
+    valve: { x: 754, y: 555, w: 447 },
+    drain: { x: 1022, y: 1060, w: 700 },
+  },
+  closeUps: {
+    niche: { terrazzo: "/samples/closeup-niche-terrazzo.jpg" },
+    drain: { terrazzo: "/samples/closeup-drain-terrazzo.jpg" },
+  },
+  mask(kind) {
+    const body =
+      kind === "metal"
+        ? walkInMetal("#fff")
+        : `<rect width="${WALK_W}" height="${WALK_H}" fill="#fff"/>${walkInMetal("#000")}
+           <rect x="1058" y="466" width="50" height="104" rx="8" fill="#000"/>
+           <rect x="1113" y="478" width="42" height="92" rx="8" fill="#000"/>
+           <rect x="1170" y="544" width="62" height="26" rx="3" fill="#000"/>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${WALK_W}" height="${WALK_H}" viewBox="0 0 ${WALK_W} ${WALK_H}"><rect width="${WALK_W}" height="${WALK_H}" fill="#000"/>${body}</svg>`;
   },
 };
 
-const tub: Sample = {
-  id: "tub",
-  name: "Tub alcove",
-  width: 1600,
-  height: 1000,
-  pins: [
-    { id: "n", kind: "niche", x: 22, y: 38 },
-    { id: "v", kind: "valve", x: 50, y: 42 },
-  ],
-  svg(mode) {
-    const m = mode;
+function tubSvg(mode: Mode) {
+  const m = mode;
     const f = (g: string) => metalFill(m, g);
     const wall = tileGrid(0, 0, 20, 10, 80, 80, m, 23);
     const shading =
@@ -210,11 +216,26 @@ const tub: Sample = {
         <rect x="1176" y="290" width="16" height="30" rx="4" fill="${f("url(#metal)")}"/>
         <rect x="1468" y="290" width="16" height="30" rx="4" fill="${f("url(#metal)")}"/>
       </g>`;
-    return wrap(1600, 1000, m, wall + shading + niche(200, 300, 260, 180, m) + tubBody + fixtures);
-  },
+  return wrap(1600, 1000, m, wall + shading + niche(200, 300, 260, 180, m) + tubBody + fixtures);
+}
+
+const tub: Sample = {
+  id: "tub",
+  name: "Tub alcove",
+  width: 1600,
+  height: 1000,
+  pins: [
+    { id: "n", kind: "niche", x: 22, y: 38 },
+    { id: "v", kind: "valve", x: 50, y: 42 },
+  ],
+  image: svgUrl(tubSvg("scene")),
+  sun: true,
+  mask: (kind) => tubSvg(kind),
 };
 
 export const SAMPLES: Sample[] = [walkIn, tub];
 export const sampleById = (id: string) => SAMPLES.find((s) => s.id === id);
 
-export const svgUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+export function svgUrl(svg: string) {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}

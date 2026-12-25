@@ -52,12 +52,12 @@ export const TILES: Tile[] = [
   {
     id: "terrazzo",
     name: "Terrazzo",
-    spec: "300 × 300 mm, honed, matte",
+    spec: "600 × 600 mm, honed, matte",
     base: [218, 208, 194],
     grout: [200, 190, 178],
     variation: 0.03,
     speckle: true,
-    prompt: "honed matte terrazzo tiles, 300x300 mm, warm off-white base with small chips of rust, grey and charcoal stone",
+    prompt: "honed matte terrazzo tiles, 600x600 mm, warm off-white base with small chips of rust, grey and charcoal stone",
   },
 ];
 
@@ -108,7 +108,7 @@ export type Dims = {
   drain: number;
 };
 
-export const DEFAULT_DIMS: Dims = { nicheW: 600, nicheH: 300, nicheD: 90, rail: 900, head: 250, drain: 900 };
+export const DEFAULT_DIMS: Dims = { nicheW: 600, nicheH: 300, nicheD: 90, rail: 900, head: 250, drain: 800 };
 
 export type Config = {
   photo: string;

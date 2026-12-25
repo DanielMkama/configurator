@@ -9,9 +9,8 @@ import {
   tileById,
   type Config,
   type Dims,
-  type Pin,
 } from "@/lib/config";
-import { detailRows, type Section } from "@/lib/details";
+import type { Section } from "@/lib/details";
 import { lightPass, maskFromCanvas, materialPass } from "@/lib/preview";
 import { SAMPLES, sampleById, svgUrl } from "@/lib/samples";
 import {
@@ -26,10 +25,10 @@ import {
   makeCanvas,
 } from "@/lib/client";
 import { Inspector } from "./Inspector";
-import { Stage, PIN_INFO, type Fit, type Mode } from "./Stage";
+import { Stage, PIN_INFO, type Mode } from "./Stage";
 
-const WORK_MAX = 1400;
-const DEFAULTS: Omit<Config, "photo" | "pins"> = { tile: "terracotta", metal: "brass", light: 1.25, dims: DEFAULT_DIMS };
+const WORK_MAX = 2048;
+const DEFAULTS: Omit<Config, "photo" | "pins"> = { tile: "terracotta", metal: "brass", light: 1.44, dims: DEFAULT_DIMS };
 
 type Photo = { id: string; name: string; src: string };
 type Stored = { blob: Blob; name: string; tile?: string; metal?: string };
@@ -43,7 +42,6 @@ export function Configurator() {
   const [maskVersion, setMaskVersion] = useState(0);
   const [output, setOutput] = useState<ImageData | null>(null);
   const [mode, setMode] = useState<Mode>("view");
-  const [fit, setFit] = useState<Fit>("cover");
   const [open, setOpen] = useState<Section[]>([]);
   const [provider, setProvider] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -56,6 +54,8 @@ export function Configurator() {
   const masks = useRef<{ tile: HTMLCanvasElement; metal: HTMLCanvasElement } | null>(null);
   const material = useRef<{ key: string; data: Uint8ClampedArray } | null>(null);
   const uploadBlob = useRef<Blob | null>(null);
+  const variants = useRef(new Map<string, ImageData>());
+  const [variantVersion, setVariantVersion] = useState(0);
   const loadToken = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -64,7 +64,7 @@ export function Configurator() {
     const sample = sampleById(id);
     let src: string, name: string;
     if (sample) {
-      src = svgUrl(sample.svg("scene"));
+      src = sample.image;
       name = sample.name;
     } else if (stored) {
       src = URL.createObjectURL(stored.blob);
@@ -81,7 +81,7 @@ export function Configurator() {
 
     let tile: HTMLCanvasElement, metal: HTMLCanvasElement;
     if (sample) {
-      const [ti, mi] = await Promise.all([loadImage(svgUrl(sample.svg("tile"))), loadImage(svgUrl(sample.svg("metal")))]);
+      const [ti, mi] = await Promise.all([loadImage(svgUrl(sample.mask("tile"))), loadImage(svgUrl(sample.mask("metal")))]);
       tile = alphaMaskFromImage(ti, w, h);
       metal = alphaMaskFromImage(mi, w, h);
     } else {
@@ -108,6 +108,17 @@ export function Configurator() {
     setPhotoVersion((v) => v + 1);
     setMaskVersion((v) => v + 1);
     setGenerated(null);
+
+    for (const url of Object.values(sample?.variants ?? {})) {
+      if (variants.current.has(url)) continue;
+      loadImage(url).then((v) => {
+        const vc = makeCanvas(w, h);
+        const vctx = vc.getContext("2d", { willReadFrequently: true })!;
+        vctx.drawImage(v, 0, 0, w, h);
+        variants.current.set(url, vctx.getImageData(0, 0, w, h));
+        setVariantVersion((n) => n + 1);
+      });
+    }
     return true;
   }, []);
 
@@ -162,22 +173,55 @@ export function Configurator() {
     return () => window.removeEventListener("hashchange", onHash);
   }, [loadPhoto]);
 
-  // Preview render: material pass is cached; the light pass reruns on every slider move.
+  // Close-ups frame one detail and always use morning light; a dedicated close-up photo is
+  // used when one exists for this tile in the photo's native metal.
+  const section = open[0];
+  const effectiveLight = section ? 0 : config.light;
+  const closeUp = (() => {
+    if (!section || !size) return null;
+    const sample = photo ? sampleById(photo.id) : undefined;
+    let f = sample?.focus?.[section];
+    if (!f) {
+      const pin = config.pins.find((p) => PIN_INFO[p.kind].section === section);
+      if (!pin) return null;
+      f = { x: (pin.x / 100) * (sample?.width ?? size.w), y: (pin.y / 100) * (sample?.height ?? size.h), w: (sample?.width ?? size.w) * 0.4 };
+    }
+    const W = sample?.width ?? size.w, H = sample?.height ?? size.h;
+    const photoUrl = config.metal === sample?.nativeMetal ? sample?.closeUps?.[section]?.[config.tile] : undefined;
+    return { cx: f.x / W, cy: f.y / H, fw: f.w / W, photo: photoUrl };
+  })();
+
+  // Preview render: a sample's own per-tile photo is used as-is when it has one; otherwise
+  // tile/metal are recoloured. The material pass is cached; the light pass reruns on slider moves.
+  const photoId = photo?.id;
   useEffect(() => {
     const id = requestAnimationFrame(() => {
-      const src = srcData.current, m = masks.current;
-      if (!src || !m) return;
-      const key = `${photoVersion}|${maskVersion}|${config.tile}|${config.metal}`;
+      const m = masks.current;
+      const sample = photoId ? sampleById(photoId) : undefined;
+      const variantUrl = sample?.variants?.[config.tile];
+      const src = variantUrl ? variants.current.get(variantUrl) : srcData.current;
+      if (!src || !m || src.width !== m.tile.width) return;
+      const key = `${photoVersion}|${maskVersion}|${config.tile}|${config.metal}|${variantUrl ?? ""}`;
       if (material.current?.key !== key) {
         material.current = {
           key,
-          data: materialPass(src, { tile: maskFromCanvas(m.tile), metal: maskFromCanvas(m.metal) }, tileById(config.tile), metalById(config.metal)),
+          data: materialPass(
+            src,
+            { tile: maskFromCanvas(m.tile), metal: maskFromCanvas(m.metal) },
+            variantUrl ? null : tileById(config.tile),
+            config.metal === sample?.nativeMetal ? null : metalById(config.metal),
+          ),
         };
       }
-      setOutput(lightPass(material.current.data, src.width, src.height, config.light));
+      setOutput(
+        lightPass(material.current.data, src.width, src.height, effectiveLight, {
+          native: sample?.nativeLight,
+          sun: sample?.sun,
+        }),
+      );
     });
     return () => cancelAnimationFrame(id);
-  }, [photoVersion, maskVersion, config.tile, config.metal, config.light]);
+  }, [photoId, photoVersion, maskVersion, variantVersion, config.tile, config.metal, effectiveLight]);
 
   // Persist uploaded photo masks locally so a reload keeps the painting.
   useEffect(() => {
@@ -196,7 +240,6 @@ export function Configurator() {
 
   const update = (patch: Partial<Config>) => setConfig((c) => ({ ...c, ...patch }));
   const setDims = (d: Partial<Dims>) => setConfig((c) => ({ ...c, dims: { ...c.dims, ...d } }));
-  const setPins = (pins: Pin[]) => update({ pins });
 
   const pickSample = async (id: string) => {
     if (id === config.photo) return;
@@ -210,8 +253,7 @@ export function Configurator() {
     if (await loadPhoto("upload", stored)) {
       idbSet("upload", stored).catch(() => {});
       update({ photo: "upload", pins: [] });
-      setMode("paint");
-      setNote({ text: "Paint the surfaces to re-tile (blue) and any metal fixtures (amber). Everything else stays untouched.", tone: "info" });
+      setMode("view");
     }
   };
 
@@ -285,15 +327,10 @@ export function Configurator() {
   };
 
   const openSection = (s: Section) => {
-    setOpen((o) => (o.includes(s) ? o : [...o, s]));
+    setOpen([s]);
     requestAnimationFrame(() => document.getElementById(`details-${s}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
   };
 
-  const rows = detailRows(config);
-  const pinText = (p: Pin) => {
-    const sec = PIN_INFO[p.kind].section;
-    return rows.find((r) => r.id === sec)?.text ?? p.note ?? "";
-  };
 
   const badge = fresh
     ? { label: `Generated · ${fresh.provider}`, tone: "ok" as const }
@@ -316,7 +353,7 @@ export function Configurator() {
           }`}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={svgUrl(s.svg("scene"))} alt="" className="size-full object-cover" />
+          <img src={s.image} alt="" className="size-full object-cover" />
         </button>
       ))}
       <button
@@ -351,13 +388,13 @@ export function Configurator() {
         type="button"
         onClick={generate}
         disabled={loading || !size}
-        className="flex h-14 w-full items-center justify-center gap-3 bg-neutral-950 text-[17px] tracking-[-0.01em] text-white transition hover:bg-neutral-800 disabled:cursor-wait disabled:bg-neutral-700"
+        className="flex h-11 w-full items-center justify-center gap-2.5 bg-neutral-950 text-[15px] text-white transition hover:bg-neutral-800 disabled:cursor-wait disabled:bg-neutral-700"
       >
-        {loading && <span className="size-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />}
+        {loading && <span className="size-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />}
         {loading ? "Generating…" : fresh ? "Regenerate" : "Generate"}
-        {!loading && !provider && <span className="text-[13px] text-white/50">Preview mode</span>}
+        {!loading && !provider && <span className="text-[12px] text-white/50">Preview mode</span>}
       </button>
-      <div className="mt-3 flex items-center justify-between text-[15px] text-neutral-500">
+      <div className="mt-2 flex items-center justify-between text-[13px] text-[#7a7a7a]">
         <button type="button" onClick={reset} className="py-1 hover:text-neutral-950">
           Reset
         </button>
@@ -371,7 +408,7 @@ export function Configurator() {
         </div>
       </div>
       {note && (
-        <p className={`mt-3 text-[13px] leading-snug ${note.tone === "error" ? "text-red-700" : "text-neutral-500"}`}>
+        <p className={`mt-2 text-[12px] leading-snug ${note.tone === "error" ? "text-red-700" : "text-neutral-500"}`}>
           {note.text}
           <button type="button" onClick={() => setNote(null)} className="ml-2 underline underline-offset-2 hover:text-neutral-900">
             Dismiss
@@ -382,7 +419,7 @@ export function Configurator() {
   );
 
   return (
-    <main className="grid min-h-dvh grid-cols-1 lg:fixed lg:inset-0 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_clamp(400px,30vw,580px)] lg:overflow-hidden">
+    <main className="grid min-h-dvh grid-cols-1 lg:fixed lg:inset-0 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_clamp(360px,30vw,440px)] lg:overflow-hidden">
       <div className="h-[62vh] min-h-[420px] lg:h-full">
         <Stage
           size={size}
@@ -394,16 +431,14 @@ export function Configurator() {
           onMaskCommit={() => setMaskVersion((v) => v + 1)}
           mode={mode}
           setMode={setMode}
-          fit={fit}
-          setFit={setFit}
           pins={config.pins}
-          setPins={setPins}
-          pinText={pinText}
           onOpenSection={openSection}
           loading={loading}
           badge={badge}
           photoBar={photoBar}
           onFile={onFile}
+          closeUp={closeUp}
+          onBack={() => setOpen([])}
         />
       </div>
       <div className="min-h-0 lg:h-full">
@@ -414,7 +449,7 @@ export function Configurator() {
           setLight={(light) => update({ light })}
           setDims={setDims}
           open={open}
-          toggle={(s) => setOpen((o) => (o.includes(s) ? o.filter((x) => x !== s) : [...o, s]))}
+          toggle={(s) => setOpen((o) => (o[0] === s ? [] : [s]))}
           footer={footer}
         />
       </div>

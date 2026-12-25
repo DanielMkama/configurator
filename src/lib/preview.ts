@@ -38,9 +38,15 @@ function rampAt(ramp: [number, number, number][], t: number): [number, number, n
 
 export type Masks = { tile: Uint8ClampedArray; metal: Uint8ClampedArray };
 
-export function materialPass(src: ImageData, masks: Masks, tile: Tile, metal: Metal): Uint8ClampedArray {
+export function materialPass(
+  src: ImageData,
+  masks: Masks,
+  tile: Tile | null,
+  metal: Metal | null,
+): Uint8ClampedArray {
   const { width: W, height: H, data } = src;
   const out = new Uint8ClampedArray(data);
+  if (!tile && !metal) return out;
 
   let sum = 0, n = 0;
   for (let i = 0, p = 0; i < masks.tile.length; i++, p += 4) {
@@ -57,14 +63,14 @@ export function materialPass(src: ImageData, masks: Masks, tile: Tile, metal: Me
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const p = i * 4;
-      const tm = masks.tile[i] / 255;
-      const mm = masks.metal[i] / 255;
+      const tm = tile ? masks.tile[i] / 255 : 0;
+      const mm = metal ? masks.metal[i] / 255 : 0;
       if (tm === 0 && mm === 0) continue;
       const r = data[p], g = data[p + 1], b = data[p + 2];
       const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
       let or = r, og = g, ob = b;
 
-      if (tm > 0) {
+      if (tile && tm > 0) {
         const shade = Math.min(1.5, L / refL);
         const vary = 1 + tile.variation * valueNoise(x / scale, y / scale);
         let tr = tile.base[0] * shade * vary;
@@ -85,7 +91,7 @@ export function materialPass(src: ImageData, masks: Masks, tile: Tile, metal: Me
         ob = lerp(ob, tb, tm);
       }
 
-      if (mm > 0) {
+      if (metal && mm > 0) {
         let l = L / 255;
         if (metal.id === "chrome") l = clamp((l - 0.5) * 1.5 + 0.5, 0, 1);
         if (metal.id === "black") l = l * 0.85;
@@ -106,10 +112,12 @@ export function materialPass(src: ImageData, masks: Masks, tile: Tile, metal: Me
 type LightKey = { exp: number; mul: [number, number, number]; lift: number; vig: number; sun: number };
 
 const KEYS: LightKey[] = [
-  { exp: 1.06, mul: [0.97, 1.0, 1.05], lift: 6, vig: 0.06, sun: 0.05 },
-  { exp: 1.0, mul: [1.1, 0.97, 0.84], lift: 0, vig: 0.16, sun: 0.42 },
-  { exp: 0.48, mul: [0.9, 0.9, 1.1], lift: 0, vig: 0.6, sun: 0 },
+  { exp: 1.12, mul: [0.95, 1.0, 1.08], lift: 8, vig: 0.0, sun: 0.05 },
+  { exp: 1.0, mul: [1.08, 0.98, 0.88], lift: 0, vig: 0.14, sun: 0.42 },
+  { exp: 0.5, mul: [0.88, 0.9, 1.12], lift: 0, vig: 0.55, sun: 0 },
 ];
+
+const IDENTITY: LightKey = { exp: 1, mul: [1, 1, 1], lift: 0, vig: 0, sun: 0 };
 
 function lightKey(t: number): LightKey {
   const v = Math.min(LIGHT_MAX, Math.max(0, t));
@@ -125,8 +133,26 @@ function lightKey(t: number): LightKey {
   };
 }
 
-export function lightPass(material: Uint8ClampedArray, W: number, H: number, light: number): ImageData {
-  const k = lightKey(light);
+/**
+ * Grades the frame for `light`. With `native` set (the light a photo was shot at),
+ * grading is relative to it, so `light === native` returns the photo untouched.
+ */
+export function lightPass(
+  material: Uint8ClampedArray,
+  W: number,
+  H: number,
+  light: number,
+  opts: { native?: number; sun?: boolean } = {},
+): ImageData {
+  const t = lightKey(light);
+  const b = opts.native === undefined ? IDENTITY : lightKey(opts.native);
+  const k: LightKey = {
+    exp: t.exp / b.exp,
+    mul: [t.mul[0] / b.mul[0], t.mul[1] / b.mul[1], t.mul[2] / b.mul[2]],
+    lift: t.lift - b.lift,
+    vig: t.vig - b.vig,
+    sun: opts.sun ? t.sun : 0,
+  };
   const out = new ImageData(W, H);
   const o = out.data;
   const cx = W / 2, cy = H / 2, maxD = Math.hypot(cx, cy);

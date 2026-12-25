@@ -1,24 +1,35 @@
 @import "tailwindcss";
 
+/* PP Mori (Pangram Pangram) is licensed separately; it's used when installed, else Geist. */
+@font-face {
+  font-family: "PP Mori";
+  font-weight: 400;
+  src: local("PP Mori"), local("PPMori-Regular"), local("PP Mori Regular");
+}
+@font-face {
+  font-family: "PP Mori";
+  font-weight: 600;
+  src: local("PP Mori SemiBold"), local("PPMori-SemiBold");
+}
+
 @theme inline {
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "PP Mori", var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
 }
 
 body {
   background: #fff;
   color: #0a0a0a;
   font-family: var(--font-sans);
-  font-feature-settings: "ss01", "cv11";
 }
 
 .light-range::-webkit-slider-thumb {
   appearance: none;
-  width: 22px;
-  height: 22px;
+  width: 16px;
+  height: 16px;
 }
 .light-range::-moz-range-thumb {
-  width: 22px;
-  height: 22px;
+  width: 16px;
+  height: 16px;
   border: 0;
 }
 
