@@ -379,7 +379,7 @@ export function Configurator() {
     } else return;
     const a = document.createElement("a");
     a.href = href;
-    a.download = `shower-${config.tile}-${config.metal}.png`;
+    a.download = `spec-configure-${config.tile}-${config.metal}.png`;
     a.click();
   };
 
