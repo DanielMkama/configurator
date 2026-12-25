@@ -207,20 +207,7 @@ export function Stage(props: Props) {
 
       {/* Photo bar (samples + upload) is hidden for now. */}
 
-      <div className={`absolute right-5 bottom-5 flex flex-row-reverse items-center gap-2 ${closeUp ? "hidden" : ""}`}>
-        <span
-          className={`flex items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-[13px] shadow-sm backdrop-blur ${
-            props.badge.tone === "warn" ? "text-amber-800" : "text-neutral-700"
-          }`}
-        >
-          <span
-            className={`size-1.5 rounded-full ${
-              props.badge.tone === "ok" ? "bg-emerald-600" : props.badge.tone === "warn" ? "bg-amber-500" : "bg-neutral-400"
-            }`}
-          />
-          {loading ? "Generating…" : props.badge.label}
-        </span>
-      </div>
+      {/* Status badge ("Preview mode" etc.) is hidden; generating still shows the shimmer overlay. */}
 
       {mode === "paint" && (
         <PaintToolbar
@@ -301,10 +288,21 @@ function PinDot({ pin, onClick }: { pin: Pin; onClick: () => void }) {
       type="button"
       aria-label={PIN_INFO[pin.kind].title}
       onClick={onClick}
-      className="absolute grid size-11 -translate-x-1/2 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-white/35 backdrop-blur-[2px] transition-[background,transform] hover:scale-110 hover:bg-white/50"
-      style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
+      className="group absolute grid size-8 -translate-x-1/2 -translate-y-1/2 cursor-pointer place-items-center rounded-full outline-none"
+      style={{
+        left: `${pin.x}%`,
+        top: `${pin.y}%`,
+        // Soft, feathered halo rather than a hard-edged ring.
+        background: "radial-gradient(circle, rgba(255,255,255,.42) 0%, rgba(255,255,255,.32) 55%, rgba(255,255,255,.12) 80%, rgba(255,255,255,0) 100%)",
+      }}
     >
-      <span className="size-[18px] rounded-full bg-white shadow-sm" />
+      <span className="size-[15px] rounded-full bg-white" />
+      <span
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 left-[calc(100%+6px)] flex h-8 -translate-y-1/2 items-center bg-white px-3.5 text-[15px] font-medium whitespace-nowrap text-neutral-950 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+      >
+        {PIN_INFO[pin.kind].title}
+      </span>
     </button>
   );
 }

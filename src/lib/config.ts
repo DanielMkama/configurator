@@ -80,7 +80,7 @@ export const METALS: Metal[] = [
     id: "chrome",
     name: "Polished chrome",
     swatch: "#d4d8dc",
-    ramp: [[52, 57, 63], [128, 136, 146], [205, 211, 218], [255, 255, 255]],
+    ramp: [[44, 45, 47], [124, 126, 129], [204, 206, 209], [255, 255, 255]],
     prompt: "polished chrome",
   },
 ];

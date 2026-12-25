@@ -56,6 +56,34 @@ export function materialPass(
     }
   }
   const refL = n ? sum / n : 200;
+
+  // Polished chrome mirrors its surroundings: measure the metal's own brightness and the
+  // room's average colour in this frame, so chrome stays bright silver at Night and picks
+  // up the warm light around it instead of going dark blue-grey.
+  let chromeGain = 1, tint: [number, number, number] = [1, 1, 1];
+  if (metal?.id === "chrome") {
+    let ms = 0, mn = 0, er = 0, eg = 0, eb = 0, en = 0;
+    for (let i = 0, p = 0; i < masks.metal.length; i++, p += 4) {
+      const L = 0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2];
+      if (masks.metal[i] > 127) {
+        ms += L;
+        mn++;
+      } else if ((i & 7) === 0) {
+        er += data[p];
+        eg += data[p + 1];
+        eb += data[p + 2];
+        en++;
+      }
+    }
+    const envL = en ? (0.2126 * er + 0.7152 * eg + 0.0722 * eb) / en : 160;
+    const metalL = mn ? ms / mn / 255 : 0.5;
+    const target = clamp(0.22 + (envL / 255) * 0.42, 0.3, 0.6);
+    chromeGain = Math.min(3, target / Math.max(0.05, metalL));
+    if (en && envL > 0) {
+      const t = (c: number) => lerp(1, c / en / envL, 0.4);
+      tint = [t(er), t(eg), t(eb)];
+    }
+  }
   const scale = Math.max(W, H) / 60;
   const chipCell = Math.max(2, Math.round(Math.max(W, H) / 420));
 
@@ -93,9 +121,14 @@ export function materialPass(
 
       if (metal && mm > 0) {
         let l = L / 255;
-        if (metal.id === "chrome") l = clamp((l - 0.5) * 1.5 + 0.5, 0, 1);
+        if (metal.id === "chrome") l = clamp((l * chromeGain - 0.5) * 1.45 + 0.5, 0, 1);
         if (metal.id === "black") l = l * 0.85;
-        const [mr, mg, mb] = rampAt(metal.ramp, l);
+        let [mr, mg, mb] = rampAt(metal.ramp, l);
+        if (metal.id === "chrome") {
+          mr = Math.min(255, mr * tint[0]);
+          mg = Math.min(255, mg * tint[1]);
+          mb = Math.min(255, mb * tint[2]);
+        }
         or = lerp(or, mr, mm);
         og = lerp(og, mg, mm);
         ob = lerp(ob, mb, mm);
@@ -208,7 +241,12 @@ function blockMeans(d: Uint8ClampedArray, W: number, H: number, B: number) {
  * scene shot at both lights. The smooth per-channel light change (`to / from`) is measured
  * on the donors and multiplied into `base`, carrying over sunbeams, shadows and the niche glow.
  */
-export function relight(base: ImageData, donors: { from: ImageData; to: ImageData }[]): ImageData {
+export function relight(
+  base: ImageData,
+  donors: { from: ImageData; to: ImageData }[],
+  opts: { gain?: [number, number, number]; metal?: Uint8ClampedArray } = {},
+): ImageData {
+  const gain = opts.gain ?? [1, 1, 1];
   const W = base.width, H = base.height, B = 8;
   let num: Float32Array | null = null, den: Float32Array | null = null, bw = 0, bh = 0;
   for (const { from, to } of donors) {
@@ -267,9 +305,18 @@ export function relight(base: ImageData, donors: { from: ImageData; to: ImageDat
       const p = (y * W + x) * 4;
       for (let k = 0; k < 3; k++) {
         const r = (ratio[a + k] * (1 - fx) + ratio[b + k] * fx) * (1 - fy) + (ratio[c + k] * (1 - fx) + ratio[d + k] * fx) * fy;
-        o[p + k] = clamp(s[p + k] * r);
+        o[p + k] = clamp(s[p + k] * r * gain[k]);
       }
       o[p + 3] = 255;
+      // Fixtures are the same objects in every photo: where the metal mask covers pixels that
+      // match the donor at the source light, take the donor's real fixture pixels instead.
+      const mm = opts.metal ? opts.metal[y * W + x] / 255 : 0;
+      if (mm > 0) {
+        const df = donors[0].from.data, dt = donors[0].to.data;
+        const dist = Math.abs(s[p] - df[p]) + Math.abs(s[p + 1] - df[p + 1]) + Math.abs(s[p + 2] - df[p + 2]);
+        const w = mm * (1 - smooth(45, 110, dist));
+        if (w > 0) for (let k = 0; k < 3; k++) o[p + k] = o[p + k] + (dt[p + k] - o[p + k]) * w;
+      }
     }
   }
   return out;

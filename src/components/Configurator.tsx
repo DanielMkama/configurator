@@ -85,7 +85,9 @@ export function Configurator() {
       const night = nightUrl ? variants.current.get(nightUrl) : undefined;
       const donors = Object.values(sets).map((u) => get(u!));
       if (!night || donors.some((d) => !d)) return null;
-      const to = (i: number) => relight(night, donors.map((d) => ({ from: d![2], to: d![i] })));
+      const metal = masks.current ? maskFromCanvas(masks.current.metal) : undefined;
+      const gain = sample.relightGain?.[tile as keyof typeof sets];
+      const to = (i: number) => relight(night, donors.map((d) => ({ from: d![2], to: d![i] })), { gain, metal });
       frames = [to(0), to(1), night];
     }
     if (frames) stopFrames.current.set(cacheKey, frames);

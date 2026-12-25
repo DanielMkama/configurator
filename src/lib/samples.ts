@@ -22,6 +22,8 @@ export type Sample = {
    * (shot at Night) using the light change measured on the tiles that have one.
    */
   lightSets?: Partial<Record<TileId, [string, string, string]>>;
+  /** Per-channel correction for relit Morning / Late afternoon frames, matched to reference shots. */
+  relightGain?: Partial<Record<TileId, [number, number, number]>>;
   /** Close-up framing per detail section: centre and visible width, in image pixels. */
   focus?: Partial<Record<"niche" | "valve" | "drain", { x: number; y: number; w: number }>>;
   /** Dedicated close-up photos per section and tile, shot in the native metal and morning light. */
@@ -170,6 +172,7 @@ const walkIn: Sample = {
   },
   nativeMetal: "brass",
   nativeLight: 2,
+  relightGain: { terracotta: [0.87, 0.87, 0.86], sage: [0.85, 0.77, 0.71] },
   focus: {
     niche: { x: 1204, y: 468, w: 575 },
     valve: { x: 754, y: 555, w: 447 },
