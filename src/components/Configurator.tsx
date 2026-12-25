@@ -211,10 +211,11 @@ export function Configurator() {
     return () => window.removeEventListener("hashchange", onHash);
   }, [loadPhoto]);
 
-  // Close-ups frame one detail and always use morning light; a dedicated close-up photo is
+  // Close-ups frame one detail at the current light; a dedicated close-up photo is
   // used when one exists for this tile in the photo's native metal.
   const section = open[0];
-  const effectiveLight = section ? 0 : config.light;
+  // Zooming keeps the current light; only the framing changes.
+  const effectiveLight = config.light;
   const closeUp = (() => {
     if (!section || !size) return null;
     const sample = photo ? sampleById(photo.id) : undefined;
@@ -225,7 +226,8 @@ export function Configurator() {
       f = { x: (pin.x / 100) * (sample?.width ?? size.w), y: (pin.y / 100) * (sample?.height ?? size.h), w: (sample?.width ?? size.w) * 0.4 };
     }
     const W = sample?.width ?? size.w, H = sample?.height ?? size.h;
-    const photoUrl = config.metal === sample?.nativeMetal ? sample?.closeUps?.[section]?.[config.tile] : undefined;
+    // Close-up photos were shot in morning light, so they only stand in for the zoom at Morning.
+    const photoUrl = config.metal === sample?.nativeMetal && config.light < 0.05 ? sample?.closeUps?.[section]?.[config.tile] : undefined;
     return { cx: f.x / W, cy: f.y / H, fw: f.w / W, photo: photoUrl };
   })();
 

@@ -31,7 +31,6 @@ const MUTED = "text-[#7a7a7a]";
 
 export function Inspector({ config, setTile, setMetal, setLight, setDims, open, toggle, footer }: Props) {
   const tile = tileById(config.tile);
-  const closeUp = open.length > 0;
   return (
     <aside className="flex h-full min-h-0 flex-col bg-white">
       <div className="min-h-0 flex-1 overflow-y-auto px-7 pt-8 pb-4">
@@ -99,8 +98,8 @@ export function Inspector({ config, setTile, setMetal, setLight, setDims, open, 
           </div>
         </Group>
 
-        <Group title="Light" meta={closeUp ? "Close-ups use morning light" : undefined}>
-          <LightSlider value={closeUp ? 0 : config.light} onChange={setLight} disabled={closeUp} />
+        <Group title="Light">
+          <LightSlider value={config.light} onChange={setLight} disabled={false} />
         </Group>
 
         <section className="pt-[34px]">
