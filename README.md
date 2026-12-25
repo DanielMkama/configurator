@@ -1,36 +1,19 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Shower configurator
 
-## Getting Started
-
-First, run the development server:
+Upload a photo of a shower or bathroom, then try tile, metal finish and time-of-day light on it.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## How it works
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- **Preview mode (default, no key needed).** On-device canvas rendering in `src/lib/preview.ts`. The tile pass recolours the masked surfaces and keeps the photo's own shading, the metal pass gradient-maps the masked fixtures, and the light pass grades the whole frame continuously from Morning (0) through Late afternoon (1) to Night (2).
+- **Masks.** Use *Paint mask* to mark surfaces to re-tile (blue) and metal fixtures (amber). The two sample scenes come with masks built in. Your own uploads start empty.
+- **Generate.** `POST /api/apply` builds a prompt from the configuration and calls the configured provider (`src/lib/providers/`). The API key never leaves the server. If no provider is configured, the route returns `501` and the UI stays in Preview mode.
+- **Shareable state.** Tile, metal, light, pins, dimensions and photo ID are kept in the URL hash, for example `#photo=walk-in&tile=sage&metal=black&light=0.4`. Uploaded photos and masks are saved only in this browser's IndexedDB and are never put in links.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Enabling AI generation
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Copy `.env.example` to `.env.local` and set `OPENAI_API_KEY`. To add another provider, implement `ImageEditProvider` in `src/lib/providers/types.ts` and register it in `src/lib/providers/index.ts`.
