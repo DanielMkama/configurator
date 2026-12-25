@@ -223,17 +223,6 @@ export function Stage(props: Props) {
         />
       )}
 
-      {mode === "compare" && (
-        <>
-          <span className="pointer-events-none absolute top-20 left-5 rounded-full bg-neutral-950/70 px-3 py-1 text-[12px] tracking-wide text-white uppercase">
-            Before
-          </span>
-          <span className="pointer-events-none absolute top-20 right-5 rounded-full bg-neutral-950/70 px-3 py-1 text-[12px] tracking-wide text-white uppercase">
-            After
-          </span>
-        </>
-      )}
-
       {dragging && (
         <div className="pointer-events-none absolute inset-4 grid place-items-center rounded-lg border-2 border-dashed border-white/70 bg-black/40 text-[18px] text-white">
           Drop photo to upload
